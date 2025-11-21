@@ -1,0 +1,358 @@
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{array}
+\usepackage{booktabs}
+
+\title{Algorithms for the Timetable Scheduling Problem}
+% \author{Problem Generation Module}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section{Description}
+
+The main components of the project are:
+
+\begin{itemize}
+\item Problem setting: Set-up random input data for a timetable problem given a set of parameters. The parameters mainly determine
+the size of the problem.
+
+\item Objective function: Define the function to be minimized.
+
+\item Naive Solution: Generate a solution that fulfils some of the constraints and set up output data structures (indevelopment).
+
+\item Check Strong Constraints: Define metrics to check if the solution obeys the imposed restrictions. (subject to changes depending on the solver choice).
+
+\item Solver: Implement a NN or a constrained optimization algorithm. (in development).
+
+\end{itemize}
+
+\section{Random Problem Generation}
+
+The code generates a synthetic timetabling problem as a
+ set of constraint matrices.
+ 
+
+\subsection{Problem Parameters}
+
+The random problem generator accepts the following input parameters:
+
+\begin{table}[h]
+\centering
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Parameter} & \textbf{Description} & \textbf{Example Value} \\
+\hline
+$N_E$ & Number of students & 20 \\
+$N_S$ & Number of subjects & 9 \\
+$N_P$ & Number of professors & 5 \\
+$N_{rs}$ & Number of rooms & 3 \\
+$N_T$ & Total number of time slots per week & 20 \\
+$N_{typs}$ & Number of classroom/subject types & 2 \\
+\hline
+\end{tabular}
+\caption{Basic problem dimensions}
+\end{table}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Range Parameter} & \textbf{Description} & \textbf{Example Range} \\
+\hline
+subjects\_per\_student & Min/max subjects per student & [2, 5] \\
+subject\_hours\_per\_week & Min/max weekly hours per subject & [2, 6] \\
+subjects\_per\_professor & Min/max subjects per professor & [3, 5] \\
+professor\_work\_load & Min/max weekly hours per professor & [2, 5] \\
+classroom\_capacity\_range & Min/max room capacity & [10, 10] \\
+\hline
+\end{tabular}
+\caption{Constraint ranges for random generation}
+\end{table}
+
+\subsection{Generated Constraint Matrices}
+
+The problem generator creates nine constraint matrices that define the relationships and requirements in the timetabling problem:
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Matrix} & \textbf{Dimensions} & \textbf{Description} \\
+\hline
+studentIDs\_vs\_subjectIDs & $N_E$ × $N_S$ & Student-subject enrollment (binary) \\
+subjectIDs\_vs\_number\_of\_weekly\_sessions & $N_S$ × 1 & Weekly sessions per subject (integer) \\
+professorsIDs\_vs\_subjectIDs & $N_P$ × $N_S$ & Professor-subject assignment (binary) \\x
+professorsIDs\_vs\_number\_of\_max\_weekly\_sessions & $N_P$ × 1 & Professor maximum workload (integer) \\
+roomIDs\_vs\_types & $N_{rs}$ × $N_{typs}$ & Room-type compatibility (integer) \\
+subjectIDs\_vs\_types & $N_S$ × $N_{typs}$ & Subject-type requirements (integer) \\
+roomIDs\_vs\_timeSlots & $N_{rs}$ × $N_T$ & Room-timeslot availability (binary) \\
+professorsIDs\_vs\_professor\_timeSlots\_availability & $N_P$ × $N_T$ & Professor availability (binary) \\
+roomIDs\_vs\_capacity & $N_{rs}$ × 1 & Room capacity (integer) \\
+\hline
+\end{tabular}
+\caption{Generated constraint matrices}
+\end{table}
+
+\subsection{Generation Process}
+
+The random generation follows these steps:
+
+\begin{enumerate}
+\item \textbf{Student Enrollment}: 
+Each student is randomly assigned between \texttt{subjects\_per\_student[1]} and \texttt{subjects\_per\_student[2]} subjects using random permutation.
+
+\item \textbf{Subject Requirements}: Each subject is assigned a random number of weekly sessions within the specified range.
+
+\item \textbf{Professor Assignment}: Each professor is randomly assigned to teach between \texttt{subjects\_per\_professor[1]} and \texttt{subjects\_per\_professor[2]} subjects.
+
+\item \textbf{Room and Time Slots}: Rooms and subjects are randomly assigned types. I am assuming that the might not be avaliliable all the time. Availability matrices are generated with 80\% density for both rooms and professors.
+
+\item \textbf{Capacity Assignment}: Room capacities are randomly assigned within the specified range.
+\end{enumerate}
+
+% The generator ensures basic structural validity through assertion checks, verifying that the number of available subjects exceeds the maximum requirements for both students and professors.
+
+\section{Objective Function}
+
+
+We assume that it is better for students and professors (due to time constraints, family time, 
+academic performance) to minimize the number of free periods (or time slots) in any given day. We propose the following metric
+which penalizes the number of time slots between the first and last session of the day for each student and professor,
+
+
+\begin{equation}
+M = \sum_e \sum_d \lambda_e (s_f^d-s_i^d)^2 + \sum_p \sum_d \lambda_p (s_f^d-s_i^d)^2,
+\end{equation}
+
+where $\lambda_e$ and $\lambda_p$ are the weights for students and professors, respectively, and $s_f^d$ and $s_i^d$ are the first and last session of the day for student $e$ and professor $p$ in day $d$. The weigths $\lambda_e$ and $\lambda_p$ can be chosen to 
+give special importance to some students or professors.
+
+
+
+\section{Naive Solution Algorithm}
+
+The naive solution algorithm provides a heuristic approach to generate timetable assignments that obvey ONLY a few constraints. The algorithm operates in three sequential phases: group formation, professor assignment, and timeslot allocation.
+
+\subsection{Phase 1: Group Formation (FIXME)}
+
+Students enrolled in each subject are divided into groups based on classroom capacity constraints:
+
+\begin{enumerate}
+\item For each subject $s$, identify all enrolled students from the student-subject matrix
+\item Calculate the number of groups needed: $\text{groups}_s = \max(1, \lfloor \frac{\text{students}_s}{\text{capacity}_{\min}} \rfloor)$
+\item Randomly shuffle students and assign them to a group
+\item The last group accommodates any remaining students
+\end{enumerate}
+
+This is the wrong approach XD. I will fix this later.
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{|l|l|}
+\hline
+\textbf{Output Structure} & \textbf{Description} \\
+\hline
+subject\_vs\_groups\_vs\_studentIDs & Cell array mapping subjects and groups to student lists. \\
+subject\_vs\_groups\_globalIDs\_range & Global group ID \textbf{ranges} indexed by subject \\
+group\_globalIDs\_vs\_group\_size & Group sizes indexed by global group ID \\
+\hline
+\end{tabular}
+\caption{Group formation outputs}
+\end{table}
+subject\_vs\_groups\_vs\_studentIDs is not the best data structure representation. (FIXME)
+\subsection{Phase 2: Professor Assignment}
+
+Each subject-group combination is assigned a professor:
+
+\begin{enumerate}
+\item For each subject $s$, identify available professors from the professor-subject matrix
+\item For each group $g$ in subject $s$, randomly select one available professor
+\item Calculate teaching session requirements based on subject weekly hours
+\item Assign global session IDs to each group
+\end{enumerate}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{|l|l|}
+\hline
+\textbf{Output Structure} & \textbf{Description} \\
+\hline
+group\_globalIDs\_vs\_professorIDs & Professor assignment indexed by global group ID \\
+group\_globalIDs\_vs\_teaching\_sessions\_globalIDs\_range & Session ID ranges indexed by global group ID \\
+\hline
+\end{tabular}
+\caption{Professor assignment outputs}
+\end{table}
+
+\subsection{Phase 3: Timeslot Allocation}
+
+Teaching sessions are assigned to available room-timeslot combinations:
+
+\begin{enumerate}
+\item Generate a list of all teaching sessions across all groups
+\item Randomly shuffle the session list
+\item Identify all available room-timeslot combinations from the availability matrix
+\item Sequentially assign sessions to available slots (first-fit approach)
+\item Assert that sufficient slots exist for all sessions
+\end{enumerate}
+
+Far from being optimal. It ensures that the same sessionID is not assigned twice. FIXME.
+
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{|l|l|}
+\hline
+\textbf{Output Structure} & \textbf{Description} \\
+\hline
+room\_timeSlot\_globalIDs\_vs\_group\_session\_globalIDs & Session assignments to room-timeslot combinations \\
+\hline
+\end{tabular}
+\caption{Timeslot allocation outputs}
+\end{table}
+
+\subsection{Algorithm Limitations}
+
+The naive approach has several limitations:
+
+\begin{itemize}
+\item No consideration of professor availability constraints
+\item No room-type compatibility checking
+\item No optimization for professor workload distribution
+\item No optimization for student group size distribution
+\item No optimization for first year students schedules (all subjects in the morning of in te afternoon).
+\item A lot of other things that I forgot. FIXME.
+\end{itemize}
+
+\section{Hard Constraint Validation}
+
+The constraint validation system verifies that generated timetable solutions satisfy all requirements. The validation process is organized into four main categories of constraints, each addressing different aspects of the scheduling problem.
+
+\subsection{Validation Overview}
+
+The hard constraint checker takes both the problem data and the generated solution as inputs, performing
+ validation across all constraint categories. 
+
+\subsection{Room Assignment Constraints}
+
+Room assignment validation ensures proper allocation of teaching sessions to rooms and time slots:
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{|l|l|}
+\hline
+\textbf{Constraint} & \textbf{Description} \\
+\hline
+Session Coverage & All teaching sessions must be assigned to room-timeslot combinations \\
+Uniqueness & No two sessions can occupy the same room-timeslot (Automatically fulfilled.) \\
+Availability & Sessions must only use available room-timeslot combinations \\
+\hline
+\end{tabular}
+\caption{Room assignment constraint types}
+\end{table}
+
+The validation process identifies:
+\begin{itemize}
+\item Missing teaching sessions not assigned to any room-timeslot
+\item Sessions scheduled in unavailable time slots
+\end{itemize}
+
+\subsection{Professor Assignment Constraints}
+
+Professor constraint validation addresses workload limits, availability, and scheduling conflicts:
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{|l|l|}
+\hline
+\textbf{Constraint} & \textbf{Description} \\
+\hline
+Workload Limits & Professor weekly hours cannot exceed maximum capacity \\
+Temporal Conflicts & Professors cannot teach multiple sessions simultaneously \\
+Availability & Sessions must respect professor availability schedules \\
+Subject Competency & Professors can only teach assigned subjects (MISSING) \\
+\hline
+\end{tabular}
+\caption{Professor assignment constraint types}
+\end{table}
+
+For each professor $p$, the system validates:
+
+\begin{enumerate}
+\item \textbf{Weekly Load}: $\sum_{g \in G_p} \text{sessions}_g \leq \text{maxLoad}_p$
+\item \textbf{Temporal Consistency}: No overlapping time slots in professor schedule
+\item \textbf{Availability Compliance}: All assigned slots must be within professor availability
+\item \textbf{Subject Competency}: All assigned sessions must be within professor competency (MISSING)
+\end{enumerate}
+
+Where $G_p$ represents the set of groups assigned to professor $p$.
+
+\subsection{Room-Type Compatibility Constraints}
+
+Room-type validation ensures that subjects are scheduled in appropriate classroom types with sufficient capacity:
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{|l|l|}
+\hline
+\textbf{Constraint} & \textbf{Description} \\
+\hline
+Type Matching & Subject type requirements must match room capabilities \\
+Capacity Adequacy & Room capacity must accommodate group size (MISSING?) \\
+\hline
+\end{tabular}
+\caption{Room-type compatibility constraints}
+\end{table}
+
+% For each session $s$ with group $g$ in room $r$:
+% \begin{itemize}
+% \item $\text{type}(\text{subject}_g) = \text{type}(r)$
+% \item $\text{capacity}(r) \geq |\text{students}_g|$
+% \end{itemize}
+
+\subsection{Student Schedule Constraints}
+
+Student constraint validation addresses enrollment consistency and schedule conflicts:
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{|l|l|}
+\hline
+\textbf{Constraint} & \textbf{Description} \\
+\hline
+Enrollment Consistency & Students attend only enrolled subjects (MISSING)\\
+Schedule Conflicts & Students cannot attend overlapping sessions (MISSING)\\
+Session Requirements & All required sessions must be scheduled (MISSING)\\
+\hline
+\end{tabular}
+\caption{Student schedule constraint types}
+\end{table}
+
+\subsection{Validation Output}
+
+Provide structured diagnostic output, and a metric that can be used to train a NN or other optimization algorithm:
+
+\begin{itemize}
+\item \textbf{Violation Counts}: Number of violations per constraint category (MISSING)
+\item \textbf{Affected Entities}: Specific students, professors, rooms, or sessions involved (MISSING)
+\item \textbf{Diagnostic Details}: Time slots, group IDs, and resource conflicts (MISSING)
+\item \textbf{Severity Classification}: Critical vs. warning-level violations (MISSING)
+\end{itemize}
+
+% The validation system serves as both a solution quality assessment tool and a debugging aid for algorithm development, enabling iterative improvement of scheduling approaches.
+
+\end{document}
